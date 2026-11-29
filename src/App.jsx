@@ -5,6 +5,7 @@ import Login from './pages/Login.jsx'
 import Register from './pages/Register.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Perfil from './pages/Perfil.jsx'
+import AdminDashboard from './pages/AdminDashboard.jsx'
 import NotFound from './pages/NotFound.jsx'
 
 function App() {
@@ -35,9 +36,7 @@ function App() {
           path='/admin'
           element={
             <ProtectedRoute requireAdmin>
-              <div className='container'>
-                <h1>Panel de Administración (Hito 3)</h1>
-              </div>
+              <AdminDashboard />
             </ProtectedRoute>
           }
         />
