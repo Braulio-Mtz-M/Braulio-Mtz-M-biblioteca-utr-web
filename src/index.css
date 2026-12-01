@@ -450,3 +450,30 @@ select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0 0.75rem;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid #FECACA;
+  background-color: #FEE2E2;
+  color: #991B1B;
+  font-weight: 600;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: #FECACA;
+}
+
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

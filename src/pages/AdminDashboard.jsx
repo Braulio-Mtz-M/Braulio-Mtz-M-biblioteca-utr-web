@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { BookPlus, Edit3, RotateCcw, Search, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookPlus, Edit3, RefreshCw, RotateCcw, Search, UserX, Users, X } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
+import { generateISBN } from '../utils/isbnGenerator';
 import {
   createBookRequest,
+  deactivateUserRequest,
   getBooksRequest,
   getLoansRequest,
   getUsersRequest,
@@ -12,13 +14,15 @@ import {
   updateUserRoleRequest,
 } from '../services/bibliotecaService';
 
-const INITIAL_BOOK_FORM = {
-  isbn: '',
+const DEFAULT_CATEGORIES = ['Software', 'Redes', 'Bases de Datos', 'Seguridad', 'Matemáticas'];
+
+const buildInitialBookForm = () => ({
+  isbn: generateISBN(),
   titulo: '',
   autor: '',
   categoria: 'Software',
   stockTotal: '',
-};
+});
 
 export default function AdminDashboard() {
   const { user: currentUser } = useAuth();
@@ -26,7 +30,9 @@ export default function AdminDashboard() {
 
   // --- Estado Pestaña 1: Libros ---
   const [books, setBooks] = useState([]);
-  const [bookForm, setBookForm] = useState(INITIAL_BOOK_FORM);
+  const [bookForm, setBookForm] = useState(buildInitialBookForm);
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [customCategory, setCustomCategory] = useState('');
   const [editingBookId, setEditingBookId] = useState(null);
   const [loadingBooks, setLoadingBooks] = useState(false);
   const [savingBook, setSavingBook] = useState(false);
@@ -42,11 +48,16 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
   const [loadingUsers, setLoadingUsers] = useState(false);
-  const [updatingRoleId, setUpdatingRoleId] = useState(null);
+  const [processingUserId, setProcessingUserId] = useState(null);
 
   const [error, setError] = useState('');
 
-  // Cargar datos según la pestaña activa
+  // Combina categorías base con las categorías nuevas que ya existan en los libros
+  const availableCategories = useMemo(() => {
+    const bookCats = books.map((b) => b.categoria).filter(Boolean);
+    return Array.from(new Set([...DEFAULT_CATEGORIES, ...bookCats]));
+  }, [books]);
+
   useEffect(() => {
     setError('');
     if (activeTab === 'libros') fetchBooks();
@@ -95,46 +106,67 @@ export default function AdminDashboard() {
   // ==========================================
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'categoria') {
+      if (value === '__NEW__') {
+        setIsCustomCategory(true);
+        setCustomCategory('');
+        return;
+      }
+      setIsCustomCategory(false);
+    }
     setBookForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleRegenerateISBN = () => {
+    setBookForm((prev) => ({ ...prev, isbn: generateISBN() }));
   };
 
   const handleSelect = (book) => {
     setEditingBookId(book.id);
+    setIsCustomCategory(false);
+    setCustomCategory('');
     setBookForm({
-      isbn: book.isbn || '',
+      isbn: book.isbn || generateISBN(),
       titulo: book.titulo || '',
       autor: book.autor || '',
       categoria: book.categoria || 'Software',
       stockTotal: String(book.stockTotal ?? book.stockDisponible ?? 1),
     });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCancelEdit = () => {
     setEditingBookId(null);
-    setBookForm(INITIAL_BOOK_FORM);
+    setIsCustomCategory(false);
+    setCustomCategory('');
+    setBookForm(buildInitialBookForm());
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const finalCategory = isCustomCategory ? customCategory.trim() : bookForm.categoria.trim();
+
     if (
       !bookForm.isbn.trim() ||
       !bookForm.titulo.trim() ||
       !bookForm.autor.trim() ||
-      !bookForm.categoria.trim() ||
+      !finalCategory ||
       !bookForm.stockTotal
     ) {
-      alert('Completa todos los campos del libro.');
+      alert('Completa todos los campos del libro, incluyendo la categoría.');
       return;
     }
+
+    const payload = { ...bookForm, categoria: finalCategory };
 
     try {
       setSavingBook(true);
       if (editingBookId) {
-        await updateBookRequest(editingBookId, bookForm);
+        await updateBookRequest(editingBookId, payload);
         alert('Libro actualizado correctamente.');
       } else {
-        await createBookRequest(bookForm);
-        alert('Libro registrado correctamente.');
+        await createBookRequest(payload);
+        alert(`Libro registrado con ISBN ${payload.isbn}.`);
       }
       handleCancelEdit();
       fetchBooks();
@@ -176,12 +208,12 @@ export default function AdminDashboard() {
   const handleRoleChange = async (targetUser, newRole) => {
     if (targetUser.rol === newRole) return;
     if (targetUser.id === currentUser?.id) {
-      alert('No puedes cambiar tu propio rol de administrador mientras tienes sesión activa.');
+      alert('No puedes cambiar tu propio rol mientras tienes sesión activa.');
       return;
     }
 
     try {
-      setUpdatingRoleId(targetUser.id);
+      setProcessingUserId(targetUser.id);
       await updateUserRoleRequest(targetUser.id, newRole);
       setUsers((prev) =>
         prev.map((u) => (u.id === targetUser.id ? { ...u, rol: newRole } : u))
@@ -190,7 +222,32 @@ export default function AdminDashboard() {
     } catch (err) {
       alert(err.message || 'Error al actualizar el rol del usuario.');
     } finally {
-      setUpdatingRoleId(null);
+      setProcessingUserId(null);
+    }
+  };
+
+  const handleDeactivateUser = async (targetUser) => {
+    if (targetUser.id === currentUser?.id) {
+      alert('No puedes dar de baja tu propia cuenta de administrador.');
+      return;
+    }
+
+    const confirmado = window.confirm(
+      `¿Seguro que deseas dar de baja a ${targetUser.nombre} (${targetUser.matricula})?`
+    );
+    if (!confirmado) return;
+
+    try {
+      setProcessingUserId(targetUser.id);
+      await deactivateUserRequest(targetUser.id);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, activo: false } : u))
+      );
+      alert(`El usuario ${targetUser.nombre} ha sido dado de baja.`);
+    } catch (err) {
+      alert(err.message || 'No se pudo dar de baja al usuario.');
+    } finally {
+      setProcessingUserId(null);
     }
   };
 
@@ -209,10 +266,9 @@ export default function AdminDashboard() {
       <main className="container">
         <div className="page-header">
           <h1>Panel de Administración</h1>
-          <p className="text-muted">Control de inventario bibliográfico, devoluciones y roles</p>
+          <p className="text-muted">Control de inventario bibliográfico, devoluciones y usuarios</p>
         </div>
 
-        {/* Navegación de 3 Pestañas */}
         <div className="tabs-bar">
           <button
             className={activeTab === 'libros' ? 'tab-btn active' : 'tab-btn'}
@@ -253,16 +309,28 @@ export default function AdminDashboard() {
 
               <form onSubmit={handleSubmit} className="form-stack">
                 <div className="form-group">
-                  <label htmlFor="isbn">ISBN</label>
-                  <input
-                    id="isbn"
-                    name="isbn"
-                    type="text"
-                    placeholder="978-0132350884"
-                    value={bookForm.isbn}
-                    onChange={handleChange}
-                    disabled={Boolean(editingBookId)}
-                  />
+                  <label htmlFor="isbn">ISBN (Asignación automática)</label>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      id="isbn"
+                      name="isbn"
+                      type="text"
+                      value={bookForm.isbn}
+                      readOnly
+                      style={{ flex: 1, backgroundColor: '#F1F5F9', color: '#475569' }}
+                    />
+                    {!editingBookId && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleRegenerateISBN}
+                        title="Generar nuevo ISBN"
+                        style={{ padding: '0 0.75rem' }}
+                      >
+                        <RefreshCw size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="form-group">
@@ -294,17 +362,31 @@ export default function AdminDashboard() {
                   <select
                     id="categoria"
                     name="categoria"
-                    value={bookForm.categoria}
+                    value={isCustomCategory ? '__NEW__' : bookForm.categoria}
                     onChange={handleChange}
                   >
-                    <option value="Software">Software</option>
-                    <option value="Redes">Redes</option>
-                    <option value="Bases de Datos">Bases de Datos</option>
-                    <option value="Seguridad">Seguridad</option>
-                    <option value="Matemáticas">Matemáticas</option>
-                    <option value="Literatura">Literatura</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__NEW__">+ Agregar nueva categoría...</option>
                   </select>
                 </div>
+
+                {isCustomCategory && (
+                  <div className="form-group">
+                    <label htmlFor="customCategory">Nombre de la nueva categoría</label>
+                    <input
+                      id="customCategory"
+                      type="text"
+                      placeholder="Ej. Inteligencia Artificial"
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label htmlFor="stockTotal">Stock Total</label>
@@ -459,7 +541,7 @@ export default function AdminDashboard() {
         )}
 
         {/* ====================================================
-            SECCIÓN 3: GESTIÓN DE USUARIOS Y ROLES
+            SECCIÓN 3: GESTIÓN DE USUARIOS, ROLES Y BAJAS
         ==================================================== */}
         {activeTab === 'usuarios' && (
           <div>
@@ -487,34 +569,59 @@ export default function AdminDashboard() {
                       <th>Correo</th>
                       <th>Estatus</th>
                       <th>Rol</th>
+                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredUsers.map((u) => (
-                      <tr key={u.id}>
-                        <td>
-                          <strong>{u.nombre}</strong>
-                        </td>
-                        <td>{u.matricula}</td>
-                        <td>{u.email}</td>
-                        <td>
-                          <span className={u.activo !== false ? 'badge badge-success' : 'badge badge-danger'}>
-                            {u.activo !== false ? 'Activo' : 'Inactivo'}
-                          </span>
-                        </td>
-                        <td>
-                          <select
-                            value={u.rol}
-                            disabled={updatingRoleId === u.id || u.id === currentUser?.id}
-                            onChange={(e) => handleRoleChange(u, e.target.value)}
-                            style={{ height: '34px', fontSize: '0.85rem' }}
-                          >
-                            <option value="USER">USER</option>
-                            <option value="ADMIN">ADMIN</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredUsers.map((u) => {
+                      const isInactive = u.activo === false;
+                      const isSelf = u.id === currentUser?.id;
+                      const isBusy = processingUserId === u.id;
+
+                      return (
+                        <tr key={u.id} style={isInactive ? { opacity: 0.65 } : undefined}>
+                          <td>
+                            <strong>{u.nombre}</strong>
+                          </td>
+                          <td>{u.matricula}</td>
+                          <td>{u.email}</td>
+                          <td>
+                            <span className={!isInactive ? 'badge badge-success' : 'badge badge-danger'}>
+                              {!isInactive ? 'Activo' : 'Baja'}
+                            </span>
+                          </td>
+                          <td>
+                            <select
+                              value={u.rol}
+                              disabled={isBusy || isSelf || isInactive}
+                              onChange={(e) => handleRoleChange(u, e.target.value)}
+                              style={{ height: '34px', fontSize: '0.85rem' }}
+                            >
+                              <option value="USER">USER</option>
+                              <option value="ADMIN">ADMIN</option>
+                            </select>
+                          </td>
+                          <td>
+                            {!isInactive ? (
+                              <button
+                                type="button"
+                                className="btn-danger"
+                                disabled={isBusy || isSelf}
+                                onClick={() => handleDeactivateUser(u)}
+                                style={{ height: '34px', fontSize: '0.8rem' }}
+                              >
+                                <UserX size={14} />
+                                <span>Dar de baja</span>
+                              </button>
+                            ) : (
+                              <span className="text-muted" style={{ fontSize: '0.8rem' }}>
+                                Dado de baja
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -523,7 +630,7 @@ export default function AdminDashboard() {
         )}
       </main>
 
-      {/* Modal para Registrar Devolución (PATCH /api/loans/books/:id/return) */}
+      {/* Modal para Registrar Devolución */}
       {selectedLoan && (
         <div className="modal-overlay">
           <div className="modal-card">
