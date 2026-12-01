@@ -10,6 +10,7 @@ export default function Dashboard() {
   const [categoria, setCategoria] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   // Estado para Modal A2 (Solicitud de Préstamo)
   const [selectedBook, setSelectedBook] = useState(null);
@@ -56,13 +57,14 @@ export default function Dashboard() {
     try {
       setSubmitting(true);
       await createLoanRequest({
-        bookId: selectedBook.id,
-        userId: user.id,
+        bookId: selectedBook.id || selectedBook._id,
+        userId: user?.id || user?._id,
         fechaDevolucionEstimada,
       });
-      alert('Préstamo registrado correctamente.');
       handleCloseModal();
+      setSuccessMsg('Préstamo registrado correctamente.');
       fetchBooks();
+      setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err) {
       alert(err.message || 'Error al solicitar el préstamo.');
     } finally {
@@ -103,6 +105,23 @@ export default function Dashboard() {
           </select>
         </div>
 
+        {successMsg && (
+          <div
+            style={{
+              backgroundColor: '#DCFCE7',
+              color: '#166534',
+              border: '1px solid #BBF7D0',
+              padding: '0.75rem 1rem',
+              borderRadius: '8px',
+              marginBottom: '1rem',
+              fontWeight: 500,
+              fontSize: '0.9rem',
+            }}
+          >
+            {successMsg}
+          </div>
+        )}
+
         {error && <div className="alert-error">{error}</div>}
 
         {loading ? (
@@ -116,7 +135,7 @@ export default function Dashboard() {
             {books.map((book) => {
               const disponible = book.stockDisponible > 0;
               return (
-                <article key={book.id} className="card book-card">
+                <article key={book.id || book._id} className="card book-card">
                   <div className="book-card-top">
                     <span className="badge badge-category">{book.categoria}</span>
                     <span className={disponible ? 'badge badge-success' : 'badge badge-danger'}>
