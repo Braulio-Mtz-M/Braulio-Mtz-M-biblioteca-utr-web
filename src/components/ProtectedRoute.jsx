@@ -1,7 +1,7 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-export function ProtectedRoute({ children, requireAdmin = false }) {
+export function ProtectedRoute({ children, requireAdmin = false, requireUser = false }) {
   const { isAuthenticated, isAdmin } = useAuth();
 
   if (!isAuthenticated) {
@@ -17,6 +17,10 @@ export function ProtectedRoute({ children, requireAdmin = false }) {
         </div>
       </div>
     );
+  }
+
+  if (requireUser && isAdmin) {
+    return <Navigate to="/admin" replace />;
   }
 
   return children;

@@ -6,26 +6,25 @@ import { loginRequest } from '../services/bibliotecaService';
 
 function Login() {
   const navigate = useNavigate();
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, isAdmin } = useAuth();
 
   const [formData, setFormData] = useState({
     email: '',
-    password: ''
+    password: '',
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Redirección automática si ya existe sesión activa en localStorage
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/dashboard', { replace: true });
+      navigate(isAdmin ? '/admin' : '/dashboard', { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, isAdmin, navigate]);
 
   const handleChange = (e) => {
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value
+      [e.target.name]: e.target.value,
     });
   };
 
@@ -41,9 +40,8 @@ function Login() {
     try {
       setLoading(true);
       const data = await loginRequest(formData);
-      // Guarda token y datos del usuario (id, nombre, matricula, rol) en localStorage
       login(data.token, data.user);
-      navigate('/dashboard');
+      navigate(data.user?.rol === 'ADMIN' ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err.message || 'Credenciales incorrectas');
     } finally {
